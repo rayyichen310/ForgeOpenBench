@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest';
-import { findTriggerIndex, movingAverage, renderNow, xyPaths, type RenderCtx } from './renderEngine';
+import { channelRange, findTriggerIndex, movingAverage, renderNow, setVerticalView, xyPaths, type RenderCtx } from './renderEngine';
 import type { TriggerState } from './scopeTypes';
 
 it('aligns to the most recent crossing with enough post-trigger samples', () => {
@@ -73,4 +73,32 @@ it('Math avg uses the window in seconds at the sample rate', () => {
   renderNow(ctx, new Array(1000).fill(0), ch2, 2);
   const ysM = plot.setData.mock.calls[0][0][3] as Float64Array;
   expect(ysM[999]).toBeCloseTo(0.5, 12);
+});
+
+it('gives each channel its own volt scale, with Math on its source A', () => {
+  const plot = {width:500,batch:(fn:()=>void)=>fn(),setData:vi.fn(),setScale:vi.fn()};
+  const ctx = {
+    plotRef:{current:plot},overviewPlotRef:{current:null},viewMode:'time',sampleRateRef:{current:1e6},
+    mathRef:{current:{enabled:true,sourceA:'ch2',sourceB:'ch1',op:'avg',avgS:1e-4}},phosphorEnabledRef:{current:false},
+    horizontalRef:{current:{acquireMode:'normal',rollMode:false,position:0}},
+    // CH2 is the trigger source; CH1 still keeps its own V/div and position.
+    triggerRef:{current:{level:999,slope:'rise',source:'ch2',coupling:'dc'}},
+    ch1VerticalRef:{current:{position:-0.5,vDiv:1}},ch2VerticalRef:{current:{position:4,vDiv:0.5}},
+    windowMs:10,phosphorTracesRef:{current:[]},plotThrottleRef:{current:0},forceTriggerRef:{current:null},chunkTimesRef:{current:[]},renderCountRef:{current:0},renderRateT0Ref:{current:1},
+  } as unknown as RenderCtx;
+  renderNow(ctx, new Array(1000).fill(0), new Array(1000).fill(0), 2);
+  expect(plot.setScale).toHaveBeenCalledWith('y', {min: -5.5, max: 4.5});
+  expect(plot.setScale).toHaveBeenCalledWith('y2', {min: -0.5, max: 4.5});
+  expect(plot.setScale).toHaveBeenCalledWith('ym', {min: -0.5, max: 4.5});
+  expect(channelRange({position: 0, vDiv: 0.2})).toEqual({min: -1, max: 1});
+});
+
+it('zooms and pans every channel scale by the same fraction of its span', () => {
+  const scales: Record<string, {min: number; max: number}> = {y: {min: -5, max: 5}, y2: {min: 0, max: 2}, ym: {min: -1, max: 1}};
+  const plot = {scales, setScale: (key: string, s: {min: number; max: number}) => {scales[key] = s;}};
+  // CH1 zoomed to its upper half: the other scales take their upper halves too.
+  setVerticalView(plot as never, 0, 5);
+  expect(scales.y).toEqual({min: 0, max: 5});
+  expect(scales.y2).toEqual({min: 1, max: 2});
+  expect(scales.ym).toEqual({min: 0, max: 1});
 });

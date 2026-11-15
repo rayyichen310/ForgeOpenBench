@@ -196,6 +196,16 @@ signal measurements; choose the readouts with
 The grid always shows ten divisions per axis, so with the trigger-aligned view
 (no `view` override) each division equals the V/div and s/div settings.
 
+Each channel is drawn with its own V/div and position: the screen centre is
+position × V/div, so 0 V sits `position` divisions below the centre. A tag on the
+left edge marks each enabled channel's 0 V (after zero calibration); a level beyond
+the plot holds the tag at that edge, pointing out. The volt axis is labelled for
+CH1, Math uses its source A's settings, and the trigger line is drawn in the trigger
+source's volts. `view` `y` is in CH1 volts; CH2 and Math zoom and pan by the same
+fraction of their own range. To separate two traces, give CH2 a different position,
+for example `"ch2Vertical":{"vDiv":1,"position":4.3}` draws CH2 4.8 V below CH1 at
+CH1 position −0.5.
+
 ## Acquisition and interpretation
 
 - Set the software probe factor to match the physical switch. Hardware ranges are

@@ -40,6 +40,29 @@ export const xyPaths: uPlot.Series.PathBuilder = (plot, series) => {
 
 export const DEFAULT_AVG_S = 1e-5;
 
+// Time mode gives each trace its own volt scale: CH1 on "y" (the labelled axis), CH2 on "y2",
+// Math on "ym" with its source A's settings. Ten divisions are centred on position × V/div,
+// so a channel's 0 V sits `position` divisions below the centre.
+export function channelRange(v: Pick<VerticalState, "vDiv" | "position">): { min: number; max: number } {
+  return { min: (v.position - 5) * v.vDiv, max: (v.position + 5) * v.vDiv };
+}
+
+// Moves "y" to [yMin, yMax] and "y2"/"ym" by the same fraction of their own spans, as wheel
+// zoom, drag pan and the `view` action need; the traces keep their positions relative to each other.
+export function setVerticalView(plot: uPlot, yMin: number, yMax: number): void {
+  const y0 = plot.scales.y?.min, y1 = plot.scales.y?.max;
+  if (y0 != null && y1 != null && y1 !== y0) {
+    for (const key of ["y2", "ym"]) {
+      const s = plot.scales[key];
+      if (s?.min == null || s.max == null) continue;
+      const ratio = (s.max - s.min) / (y1 - y0);
+      const min = s.min + (yMin - y0) * ratio;
+      plot.setScale(key, { min, max: min + (yMax - yMin) * ratio });
+    }
+  }
+  plot.setScale("y", { min: yMin, max: yMax });
+}
+
 // Trailing moving average over `window` samples; the first samples average what exists so far.
 export function movingAverage(src: ArrayLike<number>, window: number): number[] {
   const w = Math.max(1, Math.round(window));
@@ -259,12 +282,6 @@ export function renderNow(
       ov.setData([xsOv, new Float64Array(r1.slice(fullStartIdx)), new Float64Array(r2.slice(fullStartIdx)), new Float64Array(mathArr.slice(fullStartIdx))]);
     }
     // Force scale during acquisition
-    const posOffset = (ctx.triggerRef.current.source === "ch2"
-      ? ctx.ch2VerticalRef.current.position * ctx.ch2VerticalRef.current.vDiv
-      : ctx.ch1VerticalRef.current.position * ctx.ch1VerticalRef.current.vDiv);
-    const yRange = ctx.ch1VerticalRef.current.vDiv * 10;
-    const yMin = -yRange / 2 + posOffset;
-    const yMax = yRange / 2 + posOffset;
     let dataMin: number;
     let dataMax: number;
     if (alignTrigger && triggerTime >= 0) {
@@ -278,7 +295,9 @@ export function renderNow(
     const range = dataMax - dataMin;
     const delay = (ctx.horizontalRef.current.position / 100) * range;
     plot.setScale('x', { min: dataMin + delay, max: dataMax + delay });
-    plot.setScale('y', { min: yMin, max: yMax });
+    plot.setScale('y', channelRange(ctx.ch1VerticalRef.current));
+    plot.setScale('y2', channelRange(ctx.ch2VerticalRef.current));
+    plot.setScale('ym', channelRange(ctx.mathRef.current.sourceA === "ch2" ? ctx.ch2VerticalRef.current : ctx.ch1VerticalRef.current));
   });
 
   // Render-rate diagnostics
