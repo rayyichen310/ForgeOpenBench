@@ -1,9 +1,10 @@
 # Windows Hantek scope
 
 This checkout adds a native Windows WinUSB capture path for the Hantek 6022BL.
-The USB bridge uses PyUSB and the project-local `libusb-package` DLL. The existing
-Linux Rust capture path is unchanged. The main backend can start on Windows;
-its POSIX terminal remains unavailable.
+The USB bridge uses PyUSB and the project-local `libusb-package` DLL. Linux still
+captures through the Rust helper, which now takes a separate CH2 range; this fork has
+not been run on Linux. The main backend can start on Windows; its POSIX terminal
+remains unavailable.
 
 ## Start and stop
 
@@ -251,6 +252,35 @@ CH1 position −0.5.
   (stored per condition, see above) applies to the display. No gain or EEPROM
   calibration is written.
   CAL capture demonstrates operation, not instrument accuracy or probe compensation.
+
+## Firmware and USB measurements
+
+Measured 2026-11-15 with one 6022BL on one Windows 11 PC. CH1 was on the CAL output with
+the probe at 10X. The CAL period gives the real sample rate. A half-period counts as broken
+when its length differs from the median by more than 2%. The raw captures were not kept.
+
+Sample rate by firmware, two channels:
+
+| Rate code sent | Hantek stock firmware (bcdDevice 0x0000) | Ho-Ro firmware (0x0210) |
+| --- | --- | --- |
+| 1, 4, 8, 16 | 1, 4, 8, 16 MSa/s | 1, 4, 8, 16 MSa/s |
+| 10 | 100 kSa/s | 10 MSa/s |
+| 2, 3, 5, 6, 12, 15 | ignored; keeps the previous rate | 2, 3, 5, 6, 12, 15 MSa/s |
+| 50, 20 | 500, 200 kSa/s | not measured |
+| 150, 140, 120, 110 | not measured | 500, 400, 200, 100 kSa/s |
+| 105, 102 | ignored; keeps the previous rate | 50, 20 kSa/s |
+| 113, 106, 104, 103 | not measured | 128, 64, 40, 32 kSa/s |
+
+ADC readings under the two firmwares agreed within 0.1 count, so changing the firmware
+corrects the time axis, not the voltage.
+
+Broken CAL half-periods by read method, two channels, 2 s per capture:
+
+| Rate | One synchronous read at a time | 8 queued reads | 8 queued reads with RAW_IO |
+| --- | --- | --- | --- |
+| 8 MSa/s | 5.3% | 0.18% | not measured |
+| 16 MSa/s | 10.8% | 6.5% | 0% |
+| 24 MSa/s | 14.9% | 9.4% | none broken, but every half-period about 6% short |
 
 ## Validation
 

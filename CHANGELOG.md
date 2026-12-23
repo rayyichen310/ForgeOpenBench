@@ -15,6 +15,10 @@
 - **WaveForge Scope — Ho-Ro firmware loaded over the stock firmware.** Hantek's Windows driver loads its stock firmware (bcdDevice 0x0000) before Forge sees the scope, so Forge never ran its Ho-Ro firmware. The stock firmware accepts only 48/30/24/16/8/4/1 MSa/s and 500/200/100 kSa/s, silently keeps the previous rate for other codes, and has no CAL-frequency or channel-count commands. On connect, the bridge now writes Ho-Ro into the FX2's RAM (the chip accepts a RAM load at any time; a replug restores the stock firmware, and no Windows driver changes). Measured on the CAL square wave: all 24 Ho-Ro rate codes sample at their nominal rate, two channels stay continuous up to 16 MSa/s, a single channel up to 30 MSa/s, ADC levels match the stock firmware within 0.1 count, and the CAL frequency is adjustable. The Ho-Ro sub-MHz codes are corrected to 150/140/120/110 for 500/400/200/100 kSa/s. Each start sends two-channel mode (Ho-Ro keeps a channel count set by another program). If the stock firmware is still running, the bridge rejects its unsupported rates with the supported list, and the CLI `run` error carries the reason.
 - Disabled Ext and AC Line trigger sources read "(not supported)" instead of naming the 6022BL; no supported scope (6022BL or 6022BE) has these inputs.
 
+### Fixed
+- **WaveForge Scope — CH2 range on Linux.** The page scales CH2 by its own hardware range, but `hantek-capture` applied CH1's range to both channels, so CH2 read wrong when the ranges differed. The bridge now passes `--vpp-ch2`. Rebuild the helper with `cargo build --release`; an older build ignores the option. Not compiled or run on Linux yet.
+- **WaveForge Scope — sub-MHz sample rates on Linux.** `hantek-capture` now sends the Ho-Ro codes 150/140/120/110 for 500/400/200/100 kSa/s, as the Windows bridge already does. It sent 10 for 100 kSa/s, which Ho-Ro runs as 10 MSa/s.
+
 ## [0.9.1-rc28-win.1] — 2026-10-14
 
 Fork changes on top of rc28 (branch `windows-hantek`); later fork versions continue as `-win.N`. Scope (DSO) mode only; setup and CLI usage are in [WINDOWS_SCOPE.md](WINDOWS_SCOPE.md).
