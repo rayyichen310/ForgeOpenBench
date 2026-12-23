@@ -147,6 +147,17 @@ class WindowsScopeTests(unittest.TestCase):
         sent = [c.args[4] for c in dev.ctrl_transfer.call_args_list if c.args[1] == bridge.HANTEK_SET_NUMCHANNELS]
         self.assertEqual(sent, [bytes([1])])
 
+    def test_linux_capture_receives_the_range_of_each_channel(self):
+        # The page scales CH1 and CH2 by their own range, so the Rust helper must set both.
+        bridge.state.config.voltage_range = 10.0
+        bridge.state.config.voltage_range_ch2 = 1.0
+        with patch.object(bridge.subprocess, 'Popen', side_effect=OSError('not started')) as popen, \
+                patch.object(bridge, 'broadcast_sync'):
+            bridge._capture_loop_rust()
+        cmd = popen.call_args.args[0]
+        self.assertEqual(cmd[cmd.index('--vpp') + 1], '10.0')
+        self.assertEqual(cmd[cmd.index('--vpp-ch2') + 1], '1.0')
+
     def test_loss_tracker_ignores_a_late_callback(self):
         # 16 MSa/s: 262,144 bytes every 8.192 ms; one completion is noticed 3 ms late.
         tracker = bridge.DsoLossTracker(16_000_000)

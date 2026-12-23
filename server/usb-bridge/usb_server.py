@@ -629,6 +629,7 @@ def _capture_loop_rust() -> None:
         "--pid", f"0x{pid:04x}",
         "--rate", str(cfg.sample_rate_hz),
         "--vpp", str(cfg.voltage_range),
+        "--vpp-ch2", str(cfg.voltage_range_ch2),
         "--read-size", str(target),
     ]
 
