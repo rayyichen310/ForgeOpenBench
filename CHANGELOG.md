@@ -16,7 +16,7 @@
 - Disabled Ext and AC Line trigger sources read "(not supported)" instead of naming the 6022BL; no supported scope (6022BL or 6022BE) has these inputs.
 
 ### Fixed
-- **WaveForge Scope — CH2 range on Linux.** The page scales CH2 by its own hardware range, but `hantek-capture` applied CH1's range to both channels, so CH2 read wrong when the ranges differed. The bridge now passes `--vpp-ch2`. Rebuild the helper with `cargo build --release`; an older build ignores the option. Not compiled or run on Linux yet.
+- **WaveForge Scope — CH2 range on Linux.** The page scales CH2 by its own hardware range, but `hantek-capture` applied CH1's range to both channels, so CH2 read wrong when the ranges differed. The bridge now passes `--vpp-ch2`. Rebuild the helper with `cargo build --release`; an older build ignores the option. The helper compiles on Linux; it has not been run with a scope there.
 - **WaveForge Scope — sub-MHz sample rates on Linux.** `hantek-capture` now sends the Ho-Ro codes 150/140/120/110 for 500/400/200/100 kSa/s, as the Windows bridge already does. It sent 10 for 100 kSa/s, which Ho-Ro runs as 10 MSa/s.
 
 ## [0.9.1-rc28-win.1] — 2026-10-14
