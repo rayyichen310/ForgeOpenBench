@@ -4,6 +4,8 @@ import {expect,it,vi} from 'vitest';
 import {WaveformDsoView} from './WaveformDsoView';
 import type {UsbTransport} from './UsbTransport';
 import type {UsbDataChunk} from './usbTypes';
+import {inputRangeVpp} from './scopeConstants';
+import type {VerticalState} from './scopeTypes';
 import type {StoredZero, ZeroCalibration, ZeroCondition} from './scopeZero';
 
 // In-memory stand-in for the bridge's zero profile file; it survives re-renders and reconnects.
@@ -38,7 +40,7 @@ it.each(['auto','single'])('AutoSet from stopped %s mode captures fresh data bef
   const transport={
     deviceInfo:{mode:'dso'},...zeroStoreMock(),
     registerScope:(handler:typeof control)=>{control=handler;return ()=>{};},
-    configure:vi.fn(async()=>{}),stop:vi.fn(async()=>{}),onStopped:()=>()=>{},
+    configure:vi.fn(async(_config:Record<string,unknown>)=>{}),stop:vi.fn(async()=>{}),onStopped:()=>()=>{},
     onData:(handler:typeof onData)=>{onData=handler;return ()=>{onData=null;};},
     start:vi.fn(async()=>{setTimeout(()=>onData?.({data,rate:1e6,b64:''} as UsbDataChunk),10);}),
   };
@@ -48,7 +50,10 @@ it.each(['auto','single'])('AutoSet from stopped %s mode captures fresh data bef
     await act(async()=>{await control!('stop',{});});
     await act(async()=>{await control!('set',{trigger:{mode}});});
     await act(async()=>{await control!('autoset',{});});
-    expect(transport.start).toHaveBeenCalledOnce();
+    // One start for fresh data, one for the range that covers the screen AutoSet moved the trace to.
+    expect(transport.start).toHaveBeenCalledTimes(2);
+    const status=await control!('status',{}) as {ch1Vertical:VerticalState};
+    expect(transport.configure.mock.calls.at(-1)![0].voltage_range).toBe(inputRangeVpp(status.ch1Vertical));
     expect((await control!('status',{}) as {acquireMode:string}).acquireMode).toBe('running');
     expect((await control!('status',{}) as {trigger:{mode:string}}).trigger.mode).toBe('auto');
   } finally {await act(async()=>root.unmount());vi.unstubAllGlobals();}
@@ -81,7 +86,7 @@ async function scopeCaptureFixture(zero=zeroStoreMock()) {
   let onData:((chunk:UsbDataChunk)=>void)|null=null;
   const saved=vi.fn(async()=>({path:'captures/test.sr'}));
   const transport={deviceInfo:{mode:'dso',name:'Hantek 6022BL (Scope)'},...zero,registerScope:(handler:typeof control)=>{control=handler;return ()=>{};},
-    configure:vi.fn(async()=>{}),start:vi.fn(async()=>{}),stop:vi.fn(async()=>{}),onStopped:()=>()=>{},
+    configure:vi.fn(async(_config:Record<string,unknown>)=>{}),start:vi.fn(async()=>{}),stop:vi.fn(async()=>{}),onStopped:()=>()=>{},
     onData:(handler:typeof onData)=>{onData=handler;return ()=>{onData=null;};},exportScopeSr:saved};
   const container=document.createElement('div');
   const root=createRoot(container);
@@ -396,5 +401,57 @@ it('an SR replay keeps its own zero even when a saved profile matches, until the
     expect((await scope.command('status')).ch1Meas.dc).toBeCloseTo(3.25,6);
     await scope.command('run');
     expect((await scope.command('status')).zeroCalibration.ch1).toMatchObject({offsetVolts:0.1,origin:'stored'});
+  } finally {await scope.close();}
+});
+
+it('widens the input range when position moves the visible window, and scales samples by it',async()=>{
+  const scope=await scopeCaptureFixture();
+  const last=()=>scope.transport.configure.mock.calls.at(-1)![0];
+  try {
+    await scope.command('set',{sampleRate:1e6,ch1Vertical:{probe:1,vDiv:0.5,position:0,coupling:'dc'},ch2Vertical:{probe:1,vDiv:0.5,position:0,coupling:'dc'}});
+    await scope.command('run');
+    expect(last()).toMatchObject({voltage_range:5,voltage_range_ch2:5});
+    // The screen now shows -1 V to 4 V on CH1, which ±2.5 V would clip.
+    await scope.command('set',{ch1Vertical:{position:3}});
+    await act(async()=>{await new Promise(resolve=>setTimeout(resolve,20));});
+    expect(last()).toMatchObject({voltage_range:10,voltage_range_ch2:5});
+    await scope.push(Uint8Array.from({length:8000},(_,i)=>i%2 ? 128 : 228));
+    const snapshot=await scope.command('sr');
+    expect(snapshot.hardwareRangesVpp).toEqual({CH1:10,CH2:5});
+    expect(floats(snapshot.channels[0].data)[0]).toBeCloseTo(100*10/256,5);
+  } finally {await scope.close();}
+});
+
+it('applies a range that changes again while the capture is restarting',async()=>{
+  const scope=await scopeCaptureFixture();
+  const last=()=>scope.transport.configure.mock.calls.at(-1)![0];
+  try {
+    await scope.command('set',{sampleRate:1e6,ch1Vertical:{probe:1,vDiv:0.1,position:0,coupling:'dc'}});
+    await scope.command('run');
+    let release=()=>{};
+    scope.transport.stop.mockImplementationOnce(()=>new Promise<void>(resolve=>{release=resolve;}));
+    await scope.command('set',{ch1Vertical:{vDiv:0.2}});
+    let configured=()=>{};
+    scope.transport.configure.mockImplementationOnce(()=>new Promise<void>(resolve=>{configured=resolve;}));
+    await act(async()=>{release();});
+    await scope.command('set',{ch1Vertical:{vDiv:1}});
+    await act(async()=>{configured(); await new Promise(resolve=>setTimeout(resolve,20));});
+    expect(last().voltage_range).toBe(10);
+    await scope.push(Uint8Array.from({length:8000},(_,i)=>i%2 ? 128 : 228));
+    expect(floats((await scope.command('sr')).channels[0].data)[0]).toBeCloseTo(100*10/256,5);
+  } finally {await scope.close();}
+});
+
+it('keeps the zero correction of a stopped capture when only position moves',async()=>{
+  const scope=await scopeCaptureFixture();
+  try {
+    await scope.command('set',{...zeroSettings,ch1Vertical:{probe:10,vDiv:1,coupling:'dc'}});
+    await scope.command('run'); await scope.push(groundData); await scope.command('stop');
+    await scope.command('zero',{channel:'ch1',groundConfirmed:true});
+    await scope.command('set',{ch1Vertical:{position:4}});
+    expect((await scope.command('status')).zeroActive.ch1).toBe(true);
+    // Running with that position uses a wider range, which has no saved zero yet.
+    await scope.command('run');
+    expect((await scope.command('status')).zeroActive.ch1).toBe(false);
   } finally {await scope.close();}
 });

@@ -24,7 +24,10 @@ export async function parseScopeSr(buffer: ArrayBuffer): Promise<ScopeCapture> {
     return Array.from({length: meta.samples}, (_, i) => view.getFloat32(i * 4, true));
   });
   if (meta.settings?.sampleRate !== meta.sampleRate) throw new Error('SR settings do not match its sample rate');
-  return {sampleRate: meta.sampleRate, capturedAt: meta.capturedAt, settings: meta.settings,
+  // Files without recorded ranges are from when V/div alone chose the range.
+  const range = (channel: ScopeChannel) => meta.hardwareRangesVpp?.[channel.toUpperCase()] ??
+    vDivToVpp(meta.settings[`${channel}Vertical`].vDiv / meta.settings[`${channel}Vertical`].probe);
+  return {sampleRate: meta.sampleRate, hardwareRangesVpp: {ch1: range('ch1'), ch2: range('ch2')}, capturedAt: meta.capturedAt, settings: meta.settings,
     ch1: channels[0], ch2: channels[1],
     ...(typeof meta.usbDataLoss === 'boolean' ? {usbDataLoss: meta.usbDataLoss} : {})};
 }
@@ -47,7 +50,7 @@ export function replayZero(capture: ScopeCapture, offsets: Partial<Record<ScopeC
     if (!Number.isFinite(offsetVolts)) throw new Error(`Invalid ${channel} zero offset`);
     const vertical = channel === 'ch1' ? capture.settings.ch1Vertical : capture.settings.ch2Vertical;
     profiles[channel] = {offsetVolts, probe: vertical.probe, sampleRate: capture.sampleRate,
-      hardwareRangeVpp: vDivToVpp(vertical.vDiv / vertical.probe),
+      hardwareRangeVpp: capture.hardwareRangesVpp[channel],
       capturedAt: capture.capturedAt, samples: capture.ch1.length, origin: 'replay'};
   }
   return profiles;

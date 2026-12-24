@@ -1,13 +1,14 @@
 import type uPlot from "uplot";
 import { makeTimestamp, downloadBlob } from "./exportUtils";
 import type { ScopePreset } from './scopeTypes';
-import { vDivToVpp } from './scopeConstants';
 import type {CaptureZeroCalibration} from './scopeZero';
 
 export interface ScopeCapture {
   sampleRate: number;
   capturedAt: string;
   settings: ScopePreset['state'];
+  /** Input ranges the samples were taken on. */
+  hardwareRangesVpp: {ch1: number; ch2: number};
   ch1: number[];
   ch2: number[];
   zeroCalibration?: CaptureZeroCalibration;
@@ -26,8 +27,8 @@ export function encodeScopeCapture(capture: ScopeCapture | null) {
     zeroCorrectionAppliedToSamples: false,
     usbDataLoss: capture.usbDataLoss ?? null,
     hardwareRangesVpp: {
-      CH1: vDivToVpp(capture.settings.ch1Vertical.vDiv / capture.settings.ch1Vertical.probe),
-      CH2: vDivToVpp(capture.settings.ch2Vertical.vDiv / capture.settings.ch2Vertical.probe),
+      CH1: capture.hardwareRangesVpp.ch1,
+      CH2: capture.hardwareRangesVpp.ch2,
     },
     channels: [capture.ch1, capture.ch2].map((values, index) => {
       const bytes = new Uint8Array(values.length * 4);

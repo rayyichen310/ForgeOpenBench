@@ -6,7 +6,7 @@ const vertical = {enabled:true,vDiv:0.5,position:0,coupling:'dc' as const,probe:
 const capture = {
   sampleRate:1e6,capturedAt:'2026-10-10T05:00:00Z',
   ch1:Array.from({length:100},(_,i)=>i%2 ? 0.25 : 0.23), ch2:Array(100).fill(-0.1),
-  settings:{sampleRate:1e6,ch1Vertical:vertical,ch2Vertical:vertical},
+  settings:{sampleRate:1e6,ch1Vertical:vertical,ch2Vertical:vertical},hardwareRangesVpp:{ch1:1,ch2:1},
 } as ScopeCapture;
 
 it('estimates each channel from original GND samples without accumulating a prior correction',()=>{

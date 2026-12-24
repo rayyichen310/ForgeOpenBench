@@ -40,3 +40,14 @@ it('binds replay zero offsets to the capture conditions', async () => {
 it('rejects files without Scope settings', async () => {
   await expect(parseScopeSr(storedZip({'analog-1-1-1': floats([1])}))).rejects.toThrow('scope-settings.json');
 });
+
+it('keeps the input range recorded in the file, and derives it from V/div for files without one', async () => {
+  expect((await parseScopeSr(sr())).hardwareRangesVpp).toEqual({ch1: 1, ch2: 1});
+  const recorded = storedZip({
+    'scope-settings.json': new TextEncoder().encode(JSON.stringify({samples:4,sampleRate:1e6,capturedAt:'2026-12-24T05:00:00Z',settings,hardwareRangesVpp:{CH1:2,CH2:5}})),
+    'analog-1-1-1': floats([0.25, 0.5, 3.5, 3.75]), 'analog-1-2-1': floats([1, 2, 3, 4]),
+  });
+  const capture = await parseScopeSr(recorded);
+  expect(capture.hardwareRangesVpp).toEqual({ch1: 2, ch2: 5});
+  expect(replayZero(capture, {ch1: 0.25}).ch1?.hardwareRangeVpp).toBe(2);
+});

@@ -125,8 +125,10 @@ and `origin` (`session` = measured since this connect, `stored` = reloaded,
 `replay` = given with `load-sr`); SR exports record the same fields.
 `status.zeroActive` indicates whether current conditions match. Changing range,
 probe or sample rate switches to the saved profile for the new condition, or to
-none; position changes, or V/div changes that leave the hardware range unchanged,
-keep it. The panel shows the date and asks for a new GND measurement when a
+none; V/div and position changes that leave the hardware range unchanged keep it.
+While running, moving a trace far enough changes the range (see Acquisition and
+interpretation), so capture GND at the V/div and position the measurement will use.
+Moving the trace of a stopped capture keeps its zero. The panel shows the date and asks for a new GND measurement when a
 reloaded profile is older than 30 days; it is still applied. A new Zero always
 needs a fresh GND capture after connecting, even if an old trace remains.
 
@@ -209,8 +211,12 @@ CH1 position −0.5.
 
 ## Acquisition and interpretation
 
-- Set the software probe factor to match the physical switch. Hardware ranges are
-  selected independently per channel before applying the probe factor.
+- Set the software probe factor to match the physical switch. Each channel gets the
+  smallest hardware range (±0.5, ±1, ±2.5 or ±5 V at the input) that covers the volts on
+  its screen, from its V/div, position and probe factor. The ranges are centred on 0 V, so
+  a trace moved off centre can need a wider range with coarser ADC steps: at 0.5 V/div and
+  1X, position 0 uses ±2.5 V and position 3 (up to 4 V) uses ±5 V. A range change restarts
+  the capture. SR files record the range used as `hardwareRangesVpp`.
 - Trigger, AC coupling, invert, rejection filters, averaging, and bandwidth limit
   are software operations. The 20 MHz low-pass does not provide an analog
   anti-alias filter. External/AC-line triggers are unavailable on this hardware.

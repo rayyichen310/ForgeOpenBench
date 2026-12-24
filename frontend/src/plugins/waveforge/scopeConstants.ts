@@ -1,3 +1,5 @@
+import type { VerticalState } from "./scopeTypes";
+
 /* ── 1-2-5 stepped scales, real scope values ───────────────────────── */
 
 // Volts per division: decades with 1-2-5 steps
@@ -44,9 +46,15 @@ export function vDivToVpp(vDiv: number): number {
   // Pick smallest hardware range that covers target
   const hwRanges = [1.0, 2.0, 5.0, 10.0];
   for (const r of hwRanges) {
-    if (r >= targetVpp) return r;
+    if (r >= targetVpp * (1 - 1e-9)) return r;
   }
   return hwRanges[hwRanges.length - 1];
+}
+
+// Input range for a channel: the smallest one that covers the volts on screen. The ranges are
+// centred on 0 V, so a trace moved off centre needs a larger one or its visible part clips.
+export function inputRangeVpp(v: Pick<VerticalState, "vDiv" | "position" | "probe">): number {
+  return vDivToVpp(v.vDiv * (1 + Math.abs(v.position) / 5) / v.probe);
 }
 
 // Map s/div to window duration in ms (10 divisions horizontally)

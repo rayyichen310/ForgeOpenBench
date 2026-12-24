@@ -14,7 +14,7 @@ import { MeasurementsPanel } from "./MeasurementsPanel";
 import { CursorsPanel } from "./CursorsPanel";
 import type { Measurements, VerticalState, HorizontalState, TriggerState, MathState, MeasurementKey, TraceSnapshot, ScopePreset, Cursor } from "./scopeTypes";
 import { ALL_MEASUREMENT_KEYS } from "./scopeTypes";
-import { SAMPLE_RATES_DSO, VDIV_STEPS, SDIV_STEPS, formatSDiv, vDivToVpp, sDivToWindowMs } from "./scopeConstants";
+import { SAMPLE_RATES_DSO, VDIV_STEPS, SDIV_STEPS, formatSDiv, vDivToVpp, inputRangeVpp, sDivToWindowMs } from "./scopeConstants";
 import { calcMeasurements, autoset } from "./waveformMath";
 import {
   makeDrawTriggerLine, makeDrawPhosphor, makeDrawReference,
@@ -35,7 +35,7 @@ import type { ScopeCapture } from './scopeExport';
 import { processChannel, triggerSamples } from "./scopeProcessing";
 import { validateScopePatch } from "./scopeSettings";
 import {ZeroPanel} from './ZeroPanel';
-import {captureZero, estimateZero, selectZero, zeroCondition, zeroMatches, zeroOffset} from './scopeZero';
+import {captureZero, estimateZero, selectZero, zeroCondition, zeroMatches, zeroRange, zeroOffset} from './scopeZero';
 import type {ScopeChannel, StoredZero, ZeroCalibration, ZeroCalibrations} from './scopeZero';
 import {parseScopeSr, replayWindow, replayZero} from './scopeReplay';
 import type {ReplayWindow} from './scopeReplay';
@@ -243,12 +243,16 @@ export function WaveformDsoView({ transport, isActive, connected, resetting }: P
   // Sample rate (shared)
   const [sampleRate, setSampleRate] = useState(persisted?.sampleRate ?? 4_000_000);
 
+  // The stopped capture on screen, if any; its samples keep the range they were taken on.
+  const heldCapture = () => acquireMode === 'stopped' || acquireMode === 'single-held' ? captureRef.current : null;
   useEffect(() => {
     if (zeroFromReplay) return;
-    const selected = selectZero(zeroStore, ch1Vertical, ch2Vertical, sampleRate);
+    const selected = selectZero(zeroStore, ch1Vertical, ch2Vertical, sampleRate, heldCapture());
+    // An unchanged zero must not redraw a stopped capture: that would replace an averaged trace.
+    if (JSON.stringify(selected) === JSON.stringify(zeroRef.current)) return;
     zeroRef.current = selected;
     setZeroCalibration(selected);
-  }, [zeroStore, zeroFromReplay, ch1Vertical, ch2Vertical, sampleRate]);
+  }, [zeroStore, zeroFromReplay, ch1Vertical, ch2Vertical, sampleRate, acquireMode]);
 
   // Named scope presets
   const [presets, setPresets] = useState<ScopePreset[]>(() => loadPresets());
@@ -295,8 +299,10 @@ export function WaveformDsoView({ transport, isActive, connected, resetting }: P
 
   // Derived values for backend
   const vpp = vDivToVpp(ch1Vertical.vDiv);
-  const inputVpp1 = vDivToVpp(ch1Vertical.vDiv / ch1Vertical.probe);
-  const inputVpp2 = vDivToVpp(ch2Vertical.vDiv / ch2Vertical.probe);
+  const inputVpp1 = inputRangeVpp(ch1Vertical);
+  const inputVpp2 = inputRangeVpp(ch2Vertical);
+  // Ranges the scope was last configured with; samples are scaled by these.
+  const activeRangeRef = useRef({ch1: inputVpp1, ch2: inputVpp2});
   const windowMs = sDivToWindowMs(horizontal.sDiv);
 
   // Refs for async handlers
@@ -309,6 +315,10 @@ export function WaveformDsoView({ transport, isActive, connected, resetting }: P
   const dsoChannels: 1 | 2 = !ch2Vertical.enabled && !math.enabled ? 1 : 2;
   const dsoChannelsRef = useRef(dsoChannels);
   dsoChannelsRef.current = dsoChannels;
+  const wantedRef = useRef({rate: 0, ch1: 0, ch2: 0, key: ''});
+  wantedRef.current = {rate: sampleRate, ch1: inputVpp1, ch2: inputVpp2,
+    key: [sampleRate, inputVpp1, inputVpp2, ch1Vertical.probe, ch2Vertical.probe, dsoChannels].join()};
+  const restartingRef = useRef(false);
   useEffect(() => { ch1VerticalRef.current = ch1Vertical; }, [ch1Vertical]);
   useEffect(() => { ch2VerticalRef.current = ch2Vertical; }, [ch2Vertical]);
   useEffect(() => { horizontalRef.current = horizontal; }, [horizontal]);
@@ -323,8 +333,10 @@ export function WaveformDsoView({ transport, isActive, connected, resetting }: P
       console.log("[DSO] sample-rate change skipped: autoset in progress");
       return;
     }
-    if (dataOffRef.current) {
-      (async () => {
+    // A restart in progress picks up the latest settings itself (see below).
+    if (dataOffRef.current && !restartingRef.current) {
+      restartingRef.current = true;
+      const restart = async () => {
         // --- soft stop (same pattern as handleStop) ---
         intentionalStopRef.current = true;
         runningRef.current = false;
@@ -340,15 +352,19 @@ export function WaveformDsoView({ transport, isActive, connected, resetting }: P
         try { await transport.stop(); } catch { }
 
         // --- restart with new rate (same pattern as handleRun start) ---
+        const wanted = wantedRef.current;
         try {
           await transport.configure({
             mode: "dso",
-            sample_rate_hz: sampleRateRef.current,
+            sample_rate_hz: wanted.rate,
             sample_width: 8,
-            voltage_range: vDivToVpp(ch1VerticalRef.current.vDiv / ch1VerticalRef.current.probe),
-            voltage_range_ch2: vDivToVpp(ch2VerticalRef.current.vDiv / ch2VerticalRef.current.probe),
+            voltage_range: wanted.ch1,
+            voltage_range_ch2: wanted.ch2,
             dso_channels: dsoChannelsRef.current,
           });
+          // Stop was pressed while restarting
+          if (acquireModeRef.current === 'stopped') return;
+          activeRangeRef.current = {ch1: wanted.ch1, ch2: wanted.ch2};
           dataOffRef.current = transport.onData(chunk => pushDataRef.current(chunk));
           await transport.start();
           runningRef.current = true;
@@ -362,8 +378,12 @@ export function WaveformDsoView({ transport, isActive, connected, resetting }: P
           const msg = e instanceof Error ? e.message : String(e);
           notifyError(`Sample rate change failed: ${msg}`);
           console.warn("[DSO] sample-rate restart failed", e);
+          return;
         }
-      })();
+        // The settings changed again while restarting: apply the latest ones.
+        if (wantedRef.current.key !== wanted.key) await restart();
+      };
+      void restart().finally(() => { restartingRef.current = false; });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sampleRate, inputVpp1, inputVpp2, ch1Vertical.probe, ch2Vertical.probe, dsoChannels]);
@@ -827,8 +847,8 @@ export function WaveformDsoView({ transport, isActive, connected, resetting }: P
     segmentLossyRef.current = chunk.lossy === true;
     setUsbDataLoss(segmentLossyRef.current);
     const bytes = chunk.data ?? Uint8Array.from(atob(chunk.b64), c => c.charCodeAt(0));
-    const gain1 = vDivToVpp(ch1VerticalRef.current.vDiv / ch1VerticalRef.current.probe) / 256;
-    const gain2 = vDivToVpp(ch2VerticalRef.current.vDiv / ch2VerticalRef.current.probe) / 256;
+    const gain1 = activeRangeRef.current.ch1 / 256;
+    const gain2 = activeRangeRef.current.ch2 / 256;
     const chunkT0 = performance.now();
 
     for (let i = 0; i + 1 < bytes.length; i += 2) {
@@ -860,6 +880,7 @@ export function WaveformDsoView({ transport, isActive, connected, resetting }: P
     captureRef.current = {
       sampleRate: chunk.rate, capturedAt: new Date().toISOString(),
       ch1: ch1Buf.current, ch2: ch2Buf.current, usbDataLoss: segmentLossyRef.current,
+      hardwareRangesVpp: activeRangeRef.current,
       settings: {
         sampleRate: chunk.rate, ch1Vertical: {...ch1VerticalRef.current}, ch2Vertical: {...ch2VerticalRef.current},
         horizontal: {...horizontalRef.current}, trigger: {...triggerRef.current}, math: {...mathRef.current},
@@ -997,6 +1018,7 @@ export function WaveformDsoView({ transport, isActive, connected, resetting }: P
         voltage_range_ch2: inputVpp2,
         dso_channels: dsoChannelsRef.current,
       });
+      activeRangeRef.current = {ch1: inputVpp1, ch2: inputVpp2};
       dataOffRef.current?.();
       dataOffRef.current = transport.onData(chunk => pushDataRef.current(chunk));
       await transport.start();
@@ -1333,11 +1355,12 @@ export function WaveformDsoView({ transport, isActive, connected, resetting }: P
       sessionZeroRef.current.add(zeroKey(channel, profile));
     } else {
       // Reset forgets the saved profile for the current range, probe and sample rate only.
-      stored = await transport.deleteZeroProfile(zeroDevice(), channel, zeroCondition(vertical, sampleRateRef.current));
+      stored = await transport.deleteZeroProfile(zeroDevice(), channel, zeroCondition(vertical, sampleRateRef.current,
+        zeroRange(vertical, channel, captureRef.current)));
     }
     const next = stored.map(entry => ({...entry,
       origin: sessionZeroRef.current.has(zeroKey(entry.channel, entry)) ? 'session' as const : 'stored' as const}));
-    const selected = selectZero(next, ch1VerticalRef.current, ch2VerticalRef.current, sampleRateRef.current);
+    const selected = selectZero(next, ch1VerticalRef.current, ch2VerticalRef.current, sampleRateRef.current, captureRef.current);
     // Apply now so the reply and readouts agree; the selection effect reaches the same result on render.
     zeroRef.current = selected;
     setZeroCalibration(selected);
@@ -1350,8 +1373,8 @@ export function WaveformDsoView({ transport, isActive, connected, resetting }: P
       .catch(error => notifyError(error instanceof Error ? error.message : String(error)));
   };
   const zeroActive = {
-    ch1:zeroMatches(zeroCalibration.ch1, ch1Vertical, sampleRate),
-    ch2:zeroMatches(zeroCalibration.ch2, ch2Vertical, sampleRate),
+    ch1:zeroMatches(zeroCalibration.ch1, ch1Vertical, sampleRate, zeroRange(ch1Vertical, 'ch1', heldCapture())),
+    ch2:zeroMatches(zeroCalibration.ch2, ch2Vertical, sampleRate, zeroRange(ch2Vertical, 'ch2', heldCapture())),
   };
 
   // Show a saved SR as a held (stopped) capture; no USB acquisition is involved.
