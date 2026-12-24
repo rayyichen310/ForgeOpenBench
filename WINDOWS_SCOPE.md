@@ -280,7 +280,9 @@ Sample rate by firmware, two channels:
 ADC readings under the two firmwares agreed within 0.1 count, so changing the firmware
 corrects the time axis, not the voltage.
 
-Broken CAL half-periods by read method, two channels, 2 s per capture:
+Broken CAL half-periods by read method, two channels, 256 KB per read, 2 s per capture, on
+Hantek's stock firmware. The loss depends on the read size: smaller reads leave more gaps, so
+compare only figures taken with the same size.
 
 | Rate | One synchronous read at a time | 8 queued reads | 8 queued reads with RAW_IO |
 | --- | --- | --- | --- |
