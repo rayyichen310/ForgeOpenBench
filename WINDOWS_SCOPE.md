@@ -216,10 +216,13 @@ CH1 position −0.5.
   its screen, from its V/div, position and probe factor. The ranges are centred on 0 V, so
   a trace moved off centre can need a wider range with coarser ADC steps: at 0.5 V/div and
   1X, position 0 uses ±2.5 V and position 3 (up to 4 V) uses ±5 V. A range change restarts
-  the capture. SR files record the range used as `hardwareRangesVpp`.
+  the capture. SR files record the range used as `hardwareRangesVpp`. An AC coupled channel
+  always uses ±5 V, because the DC that software removes still reaches the ADC; AC therefore
+  does not give small ripple finer steps.
 - Trigger, AC coupling, invert, rejection filters, averaging, and bandwidth limit
   are software operations. The 20 MHz low-pass does not provide an analog
-  anti-alias filter. External/AC-line triggers are unavailable on this hardware.
+  anti-alias filter. Noise reject ignores trigger-source changes smaller than half a
+  division, so a smaller signal does not trigger. External/AC-line triggers are unavailable on this hardware.
 - Windows live display uses acknowledged frames. While the view is busy the bridge
   holds up to 512 KB of contiguous samples and sends them as one frame; beyond that
   it drops them and the next frame starts a new segment. It is a segmented live

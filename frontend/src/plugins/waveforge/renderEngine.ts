@@ -87,7 +87,6 @@ export function findTriggerIndex(buf: number[], trigger: TriggerState, sampleRat
   const postTrigger = Math.ceil(windowSamples * 0.75);
   for (let i = buf.length - postTrigger; i > checkStart; i--) {
     const prev = buf[i - 1], curr = buf[i];
-    if (trigger.coupling === "noiserej" && Math.abs(curr - prev) < 0.02) continue;
     if (slope === "rise" && prev <= level && curr > level) return i;
     if (slope === "fall" && prev >= level && curr < level) return i;
     if (slope === "both" && ((prev <= level && curr > level) || (prev >= level && curr < level))) return i;
@@ -186,7 +185,9 @@ export function renderNow(
     }
   }
 
-  const tSrc = triggerSamples(ctx.triggerRef.current.source === "ch2" ? r2 : r1, ctx.triggerRef.current.coupling, ctx.sampleRateRef.current);
+  const tOnCh2 = ctx.triggerRef.current.source === "ch2";
+  const tSrc = triggerSamples(tOnCh2 ? r2 : r1, ctx.triggerRef.current.coupling, ctx.sampleRateRef.current,
+    (tOnCh2 ? ctx.ch2VerticalRef : ctx.ch1VerticalRef).current.vDiv);
   const sr = ctx.sampleRateRef.current || 4_000_000;
   const fullWindowSamples = Math.max(100, Math.ceil(ctx.windowMs / 1000 * sr));
   const rollMode = ctx.horizontalRef.current.rollMode;

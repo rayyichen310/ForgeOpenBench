@@ -47,7 +47,6 @@ export function findTriggerIndex(buf: number[], trigger: TriggerState, sampleRat
   // not a stale trigger that is still present earlier in the rolling buffer.
   for (let i = buf.length - 1; i > checkStart; i--) {
     const prev = buf[i - 1], curr = buf[i];
-    if (trigger.coupling === 'noiserej' && Math.abs(curr - prev) < 0.02) continue;
     if (slope === "rise" && prev <= level && curr > level) return i;
     if (slope === "fall" && prev >= level && curr < level) return i;
     if (slope === "both" && ((prev <= level && curr > level) || (prev >= level && curr < level))) return i;

@@ -926,7 +926,9 @@ export function WaveformDsoView({ transport, isActive, connected, resetting }: P
 
     // Trigger detection helper — returns crossing index or -1
     const renderCtx = renderContext(chunk.rate);
-    const sourceBuf = triggerSamples(triggerRef.current.source === "ch2" ? channel2 : channel1, triggerRef.current.coupling, chunk.rate);
+    const triggerOnCh2 = triggerRef.current.source === "ch2";
+    const sourceBuf = triggerSamples(triggerOnCh2 ? channel2 : channel1, triggerRef.current.coupling, chunk.rate,
+      (triggerOnCh2 ? v2 : v1).vDiv);
 
     handleAcquireMode({
       mode,

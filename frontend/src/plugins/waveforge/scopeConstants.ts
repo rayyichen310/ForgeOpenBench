@@ -53,7 +53,9 @@ export function vDivToVpp(vDiv: number): number {
 
 // Input range for a channel: the smallest one that covers the volts on screen. The ranges are
 // centred on 0 V, so a trace moved off centre needs a larger one or its visible part clips.
-export function inputRangeVpp(v: Pick<VerticalState, "vDiv" | "position" | "probe">): number {
+// AC coupling is done in software: the DC it hides still reaches the ADC, so it needs the widest range.
+export function inputRangeVpp(v: Pick<VerticalState, "vDiv" | "position" | "probe" | "coupling">): number {
+  if (v.coupling === "ac") return 10;
   return vDivToVpp(v.vDiv * (1 + Math.abs(v.position) / 5) / v.probe);
 }
 

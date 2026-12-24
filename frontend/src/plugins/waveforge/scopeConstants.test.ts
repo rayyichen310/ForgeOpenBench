@@ -20,3 +20,8 @@ it('covers the volts on screen when position moves them off centre', () => {
   expect(at(0.05, 5, 1)).toBe(1);   // 0 V to 0.5 V
   expect(at(0.5, 3, 10)).toBe(1);   // 0.4 V at the input
 });
+
+it('keeps the widest range for AC coupling, because the hidden DC still reaches the ADC', () => {
+  expect(inputRangeVpp({ vDiv: 0.05, position: 0, probe: 1, coupling: 'ac' })).toBe(10);
+  expect(inputRangeVpp({ vDiv: 0.05, position: 0, probe: 1, coupling: 'dc' })).toBe(1);
+});
