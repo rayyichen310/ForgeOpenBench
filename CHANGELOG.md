@@ -16,6 +16,7 @@
 - Disabled Ext and AC Line trigger sources read "(not supported)" instead of naming the 6022BL; no supported scope (6022BL or 6022BE) has these inputs.
 
 ### Fixed
+- **WaveForge Scope — mouse positions on the plot.** Clicked cursors landed one axis width to the right of the mouse, and the dragged trigger line and overview clicks were off in the same way. Zoom and pan were also off on scaled displays. Positions are now measured from the plot area.
 - **WaveForge Scope — input range covers what is shown.** The range followed V/div alone, so a trace moved off centre could clip on screen, and an AC coupled signal with a large DC level could clip to a flat line. Position now counts, and AC coupled channels stay on ±5 V. Samples are scaled by the range the scope was configured with, and settings changed during a restart are applied when it finishes.
 - **WaveForge Scope — noise-reject trigger coupling.** It skipped crossings that rose less than 20 mV between two samples, so slow signals never triggered. It now uses hysteresis of half a division.
 - **WaveForge Scope — CH2 range on Linux.** The page scales CH2 by its own hardware range, but `hantek-capture` applied CH1's range to both channels, so CH2 read wrong when the ranges differed. The bridge now passes `--vpp-ch2`. Rebuild the helper with `cargo build --release`; an older build ignores the option. The helper compiles on Linux; it has not been run with a scope there.
